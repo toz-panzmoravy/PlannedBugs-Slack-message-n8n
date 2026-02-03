@@ -1,0 +1,227 @@
+{
+  "name": "Jira Sprint Bugs → Slack Digest (Manual) [public template]",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "id": "a1b2c3d4-0001-4000-8000-000000000001",
+      "name": "Manual Trigger"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"jiraBaseUrl\": \"https://your-domain.atlassian.net\",\n  \"boardId\": \"\",\n  \"projectKey\": \"\",\n  \"parentKey\": \"\",\n  \"slackMode\": \"webhook\",\n  \"slackWebhookUrl\": \"\",\n  \"slackChannel\": \"#support\",\n  \"maxResults\": 200\n}"
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [220, 0],
+      "id": "a1b2c3d4-0002-4000-8000-000000000002",
+      "name": "Config"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{$json.jiraBaseUrl}}/rest/agile/1.0/board/{{$json.boardId}}/sprint?state=active",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpBasicAuth",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 0],
+      "id": "a1b2c3d4-0003-4000-8000-000000000003",
+      "name": "Jira Active Sprint"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst values = input.values || [];\nconst first = values[0];\n\nif (!first) {\n  return [{ json: { error: true, message: \"No active sprint found\" } }];\n}\n\nreturn [{ json: { sprintId: first.id, sprintName: first.name || \"Active Sprint\" } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [660, 0],
+      "id": "a1b2c3d4-0004-4000-8000-000000000004",
+      "name": "Pick Sprint"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond1",
+              "leftValue": "={{$json.error}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [880, 0],
+      "id": "a1b2c3d4-0005-4000-8000-000000000005",
+      "name": "Has Active Sprint?"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { slackText: \"No active sprint found\" } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1100, -120],
+      "id": "a1b2c3d4-0006-4000-8000-000000000006",
+      "name": "Format Error Message"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{$node[\"Config\"].json.jiraBaseUrl}}/rest/api/3/search",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpBasicAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "jql",
+              "value": "={{ 'project = \"' + $node['Config'].json.projectKey + '\" AND issuetype = Bug AND parent = \"' + $node['Config'].json.parentKey + '\" AND sprint = ' + $json.sprintId + ' ORDER BY priority DESC, key ASC' }}"
+            },
+            {
+              "name": "fields",
+              "value": "key,summary,status,priority"
+            },
+            {
+              "name": "maxResults",
+              "value": "={{$node[\"Config\"].json.maxResults}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1100, 120],
+      "id": "a1b2c3d4-0007-4000-8000-000000000007",
+      "name": "Jira Search Bugs"
+    },
+    {
+      "parameters": {
+        "jsCode": "const config = $node[\"Config\"].json;\nconst pickSprint = $node[\"Pick Sprint\"].json;\nconst jiraSearch = $input.first().json;\nconst issues = jiraSearch.issues || [];\nconst sprintName = pickSprint.sprintName || \"Active Sprint\";\nconst parentKey = config.parentKey;\nconst baseUrl = config.jiraBaseUrl.replace(/\\/$/, '');\n\nlet slackText = `Bugs v aktivním sprintu: ${sprintName}\\n\\n`;\n\nif (issues.length === 0) {\n  slackText += `Žádné BUG tikety pro parent ${parentKey}.`;\n} else {\n  for (const issue of issues) {\n    const key = issue.key;\n    const summary = (issue.fields && issue.fields.summary) || '';\n    const status = (issue.fields && issue.fields.status && issue.fields.status.name) || '';\n    const link = `${baseUrl}/browse/${key}`;\n    slackText += `• <${link}|${key}> – ${summary} (${status})\\n`;\n  }\n}\n\nreturn [{ json: { slackText } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1320, 120],
+      "id": "a1b2c3d4-0008-4000-8000-000000000008",
+      "name": "Format Slack Message"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond1",
+              "leftValue": "={{$node[\"Config\"].json.slackMode}}",
+              "rightValue": "webhook",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1760, 0],
+      "id": "a1b2c3d4-0010-4000-8000-000000000010",
+      "name": "Slack Mode?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$node[\"Config\"].json.slackWebhookUrl}}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.slackText }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1980, -120],
+      "id": "a1b2c3d4-0011-4000-8000-000000000011",
+      "name": "Slack Webhook"
+    },
+    {
+      "parameters": {
+        "channel": "={{$node[\"Config\"].json.slackChannel}}",
+        "text": "={{$json.slackText}}",
+        "otherOptions": {}
+      },
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [1980, 120],
+      "id": "a1b2c3d4-0012-4000-8000-000000000012",
+      "name": "Slack"
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [[{ "node": "Config", "type": "main", "index": 0 }]]
+    },
+    "Config": {
+      "main": [[{ "node": "Jira Active Sprint", "type": "main", "index": 0 }]]
+    },
+    "Jira Active Sprint": {
+      "main": [[{ "node": "Pick Sprint", "type": "main", "index": 0 }]]
+    },
+    "Pick Sprint": {
+      "main": [[{ "node": "Has Active Sprint?", "type": "main", "index": 0 }]]
+    },
+    "Has Active Sprint?": {
+      "main": [
+        [{ "node": "Format Error Message", "type": "main", "index": 0 }],
+        [{ "node": "Jira Search Bugs", "type": "main", "index": 0 }]
+      ]
+    },
+    "Format Error Message": {
+      "main": [[{ "node": "Slack Mode?", "type": "main", "index": 0 }]]
+    },
+    "Jira Search Bugs": {
+      "main": [[{ "node": "Format Slack Message", "type": "main", "index": 0 }]]
+    },
+    "Format Slack Message": {
+      "main": [[{ "node": "Slack Mode?", "type": "main", "index": 0 }]]
+    },
+    "Slack Mode?": {
+      "main": [
+        [{ "node": "Slack Webhook", "type": "main", "index": 0 }],
+        [{ "node": "Slack", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
